@@ -1,32 +1,34 @@
 
+
 pipeline {
     agent any
 
     environment {
         APP_NAME = 'jenkins-day3-java'
-        BUILD_ENV = 'development'
+        DEPLOY_HOST = '172.31.46.117'
+        DEPLOY_USER = 'ubuntu'
+        JAR_FILE = 'jenkins-day3-java-1.0-SNAPSHOT.jar'
     }
 
     stages {
 
         stage('Checkout') {
             steps {
-                echo 'Starting source code checkout'
-                echo "Application: ${APP_NAME}"
-                echo "Build Environment: ${BUILD_ENV}"
+                checkout scm
+                echo 'Source code downloaded successfully'
             }
         }
 
         stage('Build') {
             steps {
-                echo 'Compiling Java application'
+                echo 'Building Java application'
                 sh 'mvn clean compile'
             }
         }
 
         stage('Test') {
             steps {
-                echo 'Executing test cases'
+                echo 'Running test cases'
                 sh 'mvn test'
             }
         }
@@ -35,6 +37,35 @@ pipeline {
             steps {
                 echo 'Packaging Java application'
                 sh 'mvn package'
+
+                archiveArtifacts artifacts: 'target/*.jar',
+                                 fingerprint: true
+            }
+        }
+
+        stage('Deploy to AWS EC2') {
+            steps {
+                sshagent(credentials: ['ec2-deploy-key']) {
+                    sh '''
+                        set -e
+
+                        mkdir -p ~/.ssh
+                        chmod 700 ~/.ssh
+
+                        ssh-keyscan -H "$DEPLOY_HOST" >> ~/.ssh/known_hosts
+
+                        ssh "$DEPLOY_USER@$DEPLOY_HOST" \
+                        'mkdir -p ~/day5-app'
+
+                        scp "target/$JAR_FILE" \
+                        "$DEPLOY_USER@$DEPLOY_HOST:~/day5-app/app.jar"
+
+                        ssh "$DEPLOY_USER@$DEPLOY_HOST" \
+                        'nohup java -jar ~/day5-app/app.jar > ~/day5-app/app.log 2>&1 < /dev/null &'
+
+                        echo 'Application deployment completed'
+                    '''
+                }
             }
         }
     }
@@ -45,11 +76,12 @@ pipeline {
         }
 
         success {
-            echo 'SUCCESS: Application built successfully'
+            echo 'SUCCESS: Application deployed successfully!'
         }
 
         failure {
-            echo 'FAILURE: Please check the console output'
+            echo 'FAILURE: Check Jenkins Console Output'
         }
     }
 }
+
